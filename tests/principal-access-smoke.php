@@ -86,6 +86,7 @@ function wp_salt( $scheme = 'auth' ) {
 	return 'frontend-agent-chat-smoke-salt';
 }
 
+require_once __DIR__ . '/fixtures/agents-api-execution-principal-stub.php';
 require_once dirname( __DIR__ ) . '/inc/config.php';
 
 $failures = array();
@@ -127,6 +128,29 @@ frontend_agent_chat_smoke_assert_equals( false, frontend_agent_chat_user_can_see
 $_COOKIE[ FRONTEND_AGENT_CHAT_BROWSER_COOKIE ] = str_repeat( 'a', 64 );
 $GLOBALS['frontend_agent_chat_smoke_allowed']  = true;
 $list_input                                    = frontend_agent_chat_add_browser_principal_input( array( 'agent' => 'demo-agent' ) );
+$input_principal                               = $list_input['principal'] ?? null;
+$browser_principal_id                          = (string) ( $list_input['browser_principal']['id'] ?? '' );
+frontend_agent_chat_smoke_assert_equals( true, $input_principal instanceof \AgentsAPI\AI\WP_Agent_Execution_Principal, 'browser principal input carries an in-process execution principal object', $failures, $passes );
+frontend_agent_chat_smoke_assert_equals(
+	array(
+		'acting_user_id'     => 0,
+		'effective_agent_id' => 'demo-agent',
+		'auth_source'        => 'audience',
+		'request_context'    => 'rest',
+		'client_id'          => 'frontend-agent-chat',
+		'audience_id'        => 'browser',
+		'audience_claims'    => array(
+			'browser_principal_id' => $browser_principal_id,
+		),
+		'owner_type'         => 'browser',
+		'owner_key'          => $browser_principal_id,
+	),
+	$input_principal instanceof \AgentsAPI\AI\WP_Agent_Execution_Principal ? $input_principal->to_array() : null,
+	'execution principal object is built from the browser principal fields',
+	$failures,
+	$passes
+);
+frontend_agent_chat_smoke_assert_equals( array( 'type' => 'browser', 'key' => $browser_principal_id, 'label' => 'Browser chat session' ), $list_input['session_owner'] ?? null, 'browser session owner stays an array', $failures, $passes );
 frontend_agent_chat_smoke_assert_equals( true, frontend_agent_chat_allow_browser_conversation_sessions( false, $list_input ), 'browser principal may list its own conversation sessions', $failures, $passes );
 
 $tampered_input                                    = $list_input;
