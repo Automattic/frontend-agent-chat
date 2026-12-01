@@ -319,18 +319,8 @@ function frontend_agent_chat_add_browser_principal_input( array $input ): array 
 
 	$agent_slug = sanitize_title( (string) ( $input['agent'] ?? '' ) );
 
-	$input['principal']         = array(
-		'acting_user_id'     => 0,
-		'effective_agent_id' => '' !== $agent_slug ? $agent_slug : 'frontend-agent-chat',
-		'auth_source'        => 'audience',
-		'request_context'    => 'rest',
-		'client_id'          => 'frontend-agent-chat',
-		'audience_id'        => 'browser',
-		'audience_claims'    => array(
-			'browser_principal_id' => $principal['id'],
-		),
-		'owner_type'         => 'browser',
-		'owner_key'          => $principal['id'],
+	$input['principal']         = frontend_agent_chat_build_execution_principal(
+		frontend_agent_chat_browser_principal_fields( $principal['id'], '' !== $agent_slug ? $agent_slug : 'frontend-agent-chat' )
 	);
 	$input['browser_principal'] = $principal;
 	$input['transcript_owner']  = array(
@@ -340,6 +330,61 @@ function frontend_agent_chat_add_browser_principal_input( array $input ): array 
 	);
 	$input['session_owner']     = $input['transcript_owner'];
 	return $input;
+}
+
+/**
+ * Build the Agents API principal fields for an anonymous browser principal.
+ *
+ * @param string $browser_principal_id Non-secret browser principal identifier.
+ * @param string $agent_slug           Effective agent slug.
+ * @return array Principal fields.
+ */
+function frontend_agent_chat_browser_principal_fields( string $browser_principal_id, string $agent_slug ): array {
+	return array(
+		'acting_user_id'     => 0,
+		'effective_agent_id' => $agent_slug,
+		'auth_source'        => 'audience',
+		'request_context'    => 'rest',
+		'client_id'          => 'frontend-agent-chat',
+		'audience_id'        => 'browser',
+		'audience_claims'    => array(
+			'browser_principal_id' => $browser_principal_id,
+		),
+		'owner_type'         => 'browser',
+		'owner_key'          => $browser_principal_id,
+	);
+}
+
+/**
+ * Build an in-process Agents API execution principal object from fields.
+ *
+ * Agents API abilities only honor principal objects created in-process, never
+ * serialized principal arrays.
+ *
+ * @param array $fields Principal fields.
+ * @return object|array Execution principal object, or the fields when Agents API is not loaded.
+ */
+function frontend_agent_chat_build_execution_principal( array $fields ) {
+	if ( ! class_exists( 'AgentsAPI\\AI\\WP_Agent_Execution_Principal' ) ) {
+		return $fields;
+	}
+
+	return \AgentsAPI\AI\WP_Agent_Execution_Principal::from_array( $fields );
+}
+
+/**
+ * Read principal fields from an ability input principal object or array.
+ *
+ * @param mixed $principal Ability input principal.
+ * @return array Principal fields, or an empty array when unreadable.
+ */
+function frontend_agent_chat_principal_fields_from_input( $principal ): array {
+	if ( is_object( $principal ) && method_exists( $principal, 'to_array' ) ) {
+		$fields = $principal->to_array();
+		return is_array( $fields ) ? $fields : array();
+	}
+
+	return is_array( $principal ) ? $principal : array();
 }
 
 /**
@@ -375,19 +420,7 @@ function frontend_agent_chat_resolve_browser_execution_principal( $resolved, arr
 		$agent_slug = 'frontend-agent-chat';
 	}
 
-	return array(
-		'acting_user_id'     => 0,
-		'effective_agent_id' => $agent_slug,
-		'auth_source'        => 'audience',
-		'request_context'    => 'rest',
-		'client_id'          => 'frontend-agent-chat',
-		'audience_id'        => 'browser',
-		'audience_claims'    => array(
-			'browser_principal_id' => $principal['id'],
-		),
-		'owner_type'         => 'browser',
-		'owner_key'          => $principal['id'],
-	);
+	return frontend_agent_chat_browser_principal_fields( $principal['id'], $agent_slug );
 }
 
 /**
@@ -412,7 +445,7 @@ function frontend_agent_chat_allow_browser_conversation_sessions( bool $allowed,
 		return false;
 	}
 
-	$input_principal  = is_array( $input['principal'] ?? null ) ? $input['principal'] : array();
+	$input_principal  = frontend_agent_chat_principal_fields_from_input( $input['principal'] ?? null );
 	$session_owner    = is_array( $input['session_owner'] ?? null ) ? $input['session_owner'] : array();
 	$transcript_owner = is_array( $input['transcript_owner'] ?? null ) ? $input['transcript_owner'] : $session_owner;
 	if (
@@ -453,7 +486,7 @@ function frontend_agent_chat_allow_browser_run_control( bool $allowed, array $in
 		return false;
 	}
 
-	$input_principal = is_array( $input['principal'] ?? null ) ? $input['principal'] : array();
+	$input_principal = frontend_agent_chat_principal_fields_from_input( $input['principal'] ?? null );
 	$session_owner   = is_array( $input['session_owner'] ?? null ) ? $input['session_owner'] : array();
 
 	return 'browser' === (string) ( $input_principal['owner_type'] ?? '' )
